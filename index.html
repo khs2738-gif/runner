@@ -181,6 +181,11 @@ dialog::backdrop{background:rgba(0,0,0,.7);backdrop-filter:blur(3px)}
 .dlg textarea{height:80px;resize:vertical}
 .dlg input:focus,.dlg textarea:focus,.dlg select:focus{outline:0;border-color:var(--run)}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.unit{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--mut)}
+.seg{display:inline-flex;border:2px solid #27272a;border-radius:12px;overflow:hidden}
+.seg button{min-height:40px;min-width:64px;border:0;background:none;font-weight:700;color:var(--mut)}
+.seg button[aria-pressed=true]{background:var(--run);color:#fff}
+.conv{font-size:12px;color:var(--mut);font-weight:500}
 .tot{font-size:13px;color:var(--mut);text-align:end}
 .tot b{font-family:Teko,sans-serif;font-size:22px;color:var(--ink);font-weight:500}
 .tog{display:flex;align-items:center;gap:10px;min-height:44px;width:100%;padding:8px 12px;border-radius:12px;border:2px solid #27272a;background:none;text-align:start;font-weight:700;color:var(--mut)}
@@ -221,11 +226,12 @@ dialog::backdrop{background:rgba(0,0,0,.7);backdrop-filter:blur(3px)}
   <h2 id="addTitle">운동 추가</h2>
   <div class="vbox" id="vbox" hidden></div>
   <label>날짜<input type="date" id="aDate" required></label>
+  <div class="unit">거리 단위 <span class="seg" data-seg="a"><button type="button" data-u="km" aria-pressed="true">km</button><button type="button" data-u="mi" aria-pressed="false">마일</button></span></div>
   <div class="two">
-    <label style="color:var(--run)">달리기 (km)<input type="number" id="aRun" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></label>
-    <label style="color:var(--cyc)">자전거 (km)<input type="number" id="aCyc" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></label>
+    <label style="color:var(--run)"><span>달리기 (<span class="uA">km</span>)</span><input type="number" id="aRun" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></label>
+    <label style="color:var(--cyc)"><span>자전거 (<span class="uA">km</span>)</span><input type="number" id="aCyc" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></label>
   </div>
-  <div class="tot">합계 <b id="aTot">0.00 km</b></div>
+  <div class="tot">합계 <b id="aTot">0.00 km</b><div class="conv" id="aConv"></div></div>
   <label style="color:var(--wt)">몸무게 (kg, 선택)<input type="number" id="aWt" step="0.1" min="0" inputmode="decimal" placeholder="0.0"></label>
   <label>메모 (선택)<textarea id="aNote" placeholder="오늘 운동 어땠나요?"></textarea></label>
   <div><div class="media" id="aMedia"></div></div>
@@ -238,7 +244,8 @@ dialog::backdrop{background:rgba(0,0,0,.7);backdrop-filter:blur(3px)}
   <h2>기록 수정</h2>
   <label>날짜<input type="date" id="eDate" required></label>
   <label>운동 종류<select id="eType"><option value="running">달리기</option><option value="cycling">자전거</option></select></label>
-  <label>거리 (km)<input type="number" id="eDist" step="0.01" min="0.01" inputmode="decimal" required></label>
+  <div class="unit">거리 단위 <span class="seg" data-seg="e"><button type="button" data-u="km" aria-pressed="true">km</button><button type="button" data-u="mi" aria-pressed="false">마일</button></span></div>
+  <label><span>거리 (<span class="uE">km</span>)</span><input type="number" id="eDist" step="0.01" min="0.01" inputmode="decimal" required><span class="conv" id="eConv"></span></label>
   <label style="color:var(--wt)">몸무게 (kg, 선택)<input type="number" id="eWt" step="0.1" min="0" inputmode="decimal"></label>
   <label>메모 (선택)<textarea id="eNote"></textarea></label>
   <div><div class="media" id="eMedia"></div></div>
@@ -652,7 +659,23 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 const tog=b=>b.onclick=()=>b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');tog($('aMs'));tog($('eMs'));
 const num=id=>{const v=parseFloat($(id).value);return isFinite(v)&&v>0?v:0};
-function updTot(){$('aTot').textContent=(num('aRun')+num('aCyc')).toFixed(2)+' km'}
+const MI=1.609344;
+let unitA='km',unitE='km';
+try{unitA=unitE=localStorage.getItem('he-unit')==='mi'?'mi':'km'}catch{}
+const toKm=(v,u)=>u==='mi'?Math.round(v*MI*1000)/1000:v;
+function setUnit(t,u,convert){
+  const old=t==='a'?unitA:unitE;if(t==='a')unitA=u;else unitE=u;
+  try{localStorage.setItem('he-unit',u)}catch{}
+  document.querySelectorAll(`[data-seg="${t}"] button`).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.u===u)));
+  document.querySelectorAll(t==='a'?'.uA':'.uE').forEach(s=>s.textContent=u==='mi'?'마일':'km');
+  if(convert&&old!==u)for(const id of t==='a'?['aRun','aCyc']:['eDist']){const v=num(id);if(v)$(id).value=(u==='mi'?v/MI:v*MI).toFixed(2)}
+  t==='a'?updTot():updEConv();
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-seg] button');if(b)setUnit(b.parentElement.dataset.seg,b.dataset.u,true)});
+function updTot(){const r=toKm(num('aRun'),unitA),c=toKm(num('aCyc'),unitA);$('aTot').textContent=(r+c).toFixed(2)+' km';
+  $('aConv').textContent=unitA==='mi'&&(r||c)?`${(num('aRun')+num('aCyc')).toFixed(2)}마일 → ${(r+c).toFixed(2)} km로 저장돼요`:''}
+function updEConv(){const v=num('eDist');$('eConv').textContent=unitE==='mi'&&v?`= ${toKm(v,'mi').toFixed(2)} km로 저장돼요`:''}
+$('eDist').addEventListener('input',updEConv);
 $('aRun').oninput=$('aCyc').oninput=updTot;
 
 // media picking (shared by add/edit)
@@ -684,7 +707,7 @@ $('mediaFile').onchange=async()=>{
 // add
 function openAdd(voice){
   $('addForm').reset();$('aDate').value=today();$('aMs').setAttribute('aria-pressed','false');$('aErr').textContent='';updTot();
-  pick={target:'a'};mediaUI('a');$('vbox').hidden=true;$('addDlg').showModal();
+  setUnit('a',unitA,false);pick={target:'a'};mediaUI('a');$('vbox').hidden=true;$('addDlg').showModal();
   if(voice)startVoice();
 }
 $('addBtn').onclick=()=>openAdd(false);
@@ -692,7 +715,7 @@ $('addForm').onsubmit=async e=>{
   e.preventDefault();if(!sb||!uid){$('aErr').textContent='로그인이 필요해요.';return}
   if(pick&&pick.uploading){$('aErr').textContent='사진을 올리는 중이에요. 잠시만요.';return}
   stopVoice();
-  const run=num('aRun'),cyc=num('aCyc'),wt=num('aWt'),date=$('aDate').value,notes=$('aNote').value.trim();
+  const run=toKm(num('aRun'),unitA),cyc=toKm(num('aCyc'),unitA),wt=num('aWt'),date=$('aDate').value,notes=$('aNote').value.trim();
   if(!run&&!cyc&&!wt){$('aErr').textContent='거리 또는 몸무게 중 하나 이상 입력해주세요';return}
   const shared={date,notes:notes||null,mediaId:pick&&pick.mediaId||null,mediaType:pick&&pick.mediaType||null,isMilestone:$('aMs').getAttribute('aria-pressed')==='true',weight:wt||null};
   $('aSave').disabled=true;
@@ -713,14 +736,14 @@ function saveErr(err){return '저장하지 못했어요. 인터넷 연결을 확
 let editing=null;
 function openEdit(id){
   const w=W.find(x=>x.id===id);if(!w)return;editing=w;
-  $('eDate').value=w.date;$('eType').value=w.type;$('eDist').value=w.distance;$('eWt').value=w.weight||'';$('eNote').value=w.notes||'';
+  $('eDate').value=w.date;$('eType').value=w.type;setUnit('e','km',false);$('eDist').value=w.distance;$('eWt').value=w.weight||'';$('eNote').value=w.notes||'';
   $('eMs').setAttribute('aria-pressed',String(!!w.isMilestone));$('eErr').textContent='';
   pick={target:'e',mediaId:w.mediaId||null,mediaType:w.mediaType||null};mediaUI('e');$('editDlg').showModal();
 }
 $('editForm').onsubmit=async e=>{
   e.preventDefault();if(!editing||!sb)return;
   if(pick&&pick.uploading){$('eErr').textContent='사진을 올리는 중이에요. 잠시만요.';return}
-  const dist=num('eDist');if(!dist){$('eErr').textContent='거리는 0보다 커야 해요';return}
+  const dist=toKm(num('eDist'),unitE);if(!dist){$('eErr').textContent='거리는 0보다 커야 해요';return}
   const body={date:$('eDate').value,type:$('eType').value,distance:dist,weight:num('eWt')||null,notes:$('eNote').value.trim()||null,mediaId:pick.mediaId||null,mediaType:pick.mediaType||null,isMilestone:$('eMs').getAttribute('aria-pressed')==='true'};
   try{await q(sb.from('workouts').update(toRow(body)).eq('id',editing.id));$('editDlg').close();toast('수정 완료!',fmt(dist,2)+' km '+(body.type==='running'?'달리기':'자전거')+' 기록이 수정되었습니다.');await load()}
   catch(err){$('eErr').textContent=saveErr(err)}
@@ -740,8 +763,9 @@ $('wtForm').onsubmit=async e=>{e.preventDefault();if(!sb)return;const v=num('wVa
 /* ---------- voice (browser speech recognition) ---------- */
 function parseVoice(text){
   const r={};let rest=text.trim();const N='(\\d+(?:[.,]\\d+)?)';
-  let m=rest.match(new RegExp('(?:달리기|런닝|러닝|조깅|뛰었|달렸|달리)[^\\d]*'+N+'\\s*(?:킬로미터|킬로|키로미터|키로|km|k)','i'));if(m){r.run=parseFloat(m[1].replace(',','.'));rest=rest.replace(m[0],'')}
-  m=rest.match(new RegExp('(?:자전거|사이클|바이크)[^\\d]*'+N+'\\s*(?:킬로미터|킬로|키로미터|키로|km|k)','i'));if(m){r.cyc=parseFloat(m[1].replace(',','.'));rest=rest.replace(m[0],'')}
+  const U='\\s*(킬로미터|킬로|키로미터|키로|km|마일|miles?|mi|k)';const kmOf=(v,u)=>/마일|mi/i.test(u)?Math.round(parseFloat(v.replace(',','.'))*MI*100)/100:parseFloat(v.replace(',','.'));
+  let m=rest.match(new RegExp('(?:달리기|런닝|러닝|조깅|뛰었|달렸|달리)[^\\d]*'+N+U,'i'));if(m){r.run=kmOf(m[1],m[2]);rest=rest.replace(m[0],'')}
+  m=rest.match(new RegExp('(?:자전거|사이클|바이크)[^\\d]*'+N+U,'i'));if(m){r.cyc=kmOf(m[1],m[2]);rest=rest.replace(m[0],'')}
   m=rest.match(new RegExp('(?:몸무게|체중|무게)[^\\d]*'+N+'\\s*(?:킬로그램|킬로|키로그램|키로|kg|k)?','i'));if(m){r.wt=parseFloat(m[1].replace(',','.'));rest=rest.replace(m[0],'')}
   m=rest.match(/(?:메모|코멘트|한마디|노트)[^\w가-힣]*(.+)/i);if(m)r.notes=m[1].trim();else{const c=rest.replace(/[.,!?~\s]+/g,' ').trim();if(c.length>1)r.notes=c}
   return r;
@@ -750,9 +774,9 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let heard='',partial='',listening=false,rec=null;
 function vboxShow(state){
   const v=$('vbox');v.hidden=false;const p=parseVoice(heard+' '+partial);
-  v.innerHTML=`<div>${state==='listening'?'🎙️ 듣고 있어요… 말을 마치면 <b>멈춤</b>을 누르세요':'음성 입력 결과'} <button type="button" class="ghost" id="vStop" style="min-height:34px;margin-inline-start:6px">${state==='listening'?'멈춤':'다시 말하기'}</button></div><div style="margin-top:6px"><b>${esc((heard+' '+partial).trim()||'…')}</b></div><div class="chips">${p.run?`<span style="background:rgba(249,115,22,.15);color:var(--run)">달리기 ${p.run}km</span>`:''}${p.cyc?`<span style="background:rgba(34,211,238,.13);color:var(--cyc)">자전거 ${p.cyc}km</span>`:''}${p.wt?`<span style="background:rgba(167,139,250,.15);color:var(--wt)">몸무게 ${p.wt}kg</span>`:''}</div><div style="font-size:12px;margin-top:6px;color:var(--dim)">예: "달리기 5킬로 자전거 10킬로 몸무게 74.5"</div>`;
+  v.innerHTML=`<div>${state==='listening'?'🎙️ 듣고 있어요… 말을 마치면 <b>멈춤</b>을 누르세요':'음성 입력 결과'} <button type="button" class="ghost" id="vStop" style="min-height:34px;margin-inline-start:6px">${state==='listening'?'멈춤':'다시 말하기'}</button></div><div style="margin-top:6px"><b>${esc((heard+' '+partial).trim()||'…')}</b></div><div class="chips">${p.run?`<span style="background:rgba(249,115,22,.15);color:var(--run)">달리기 ${p.run}km</span>`:''}${p.cyc?`<span style="background:rgba(34,211,238,.13);color:var(--cyc)">자전거 ${p.cyc}km</span>`:''}${p.wt?`<span style="background:rgba(167,139,250,.15);color:var(--wt)">몸무게 ${p.wt}kg</span>`:''}</div><div style="font-size:12px;margin-top:6px;color:var(--dim)">예: "달리기 5킬로 자전거 10킬로 몸무게 74.5" · "달리기 3마일"</div>`;
 }
-function applyVoice(){const p=parseVoice(heard);if(p.run)$('aRun').value=p.run;if(p.cyc)$('aCyc').value=p.cyc;if(p.wt)$('aWt').value=p.wt;if(p.notes&&!$('aNote').value)$('aNote').value=p.notes;updTot()}
+function applyVoice(){const p=parseVoice(heard);if((p.run||p.cyc)&&unitA!=='km')setUnit('a','km',false);if(p.run)$('aRun').value=p.run;if(p.cyc)$('aCyc').value=p.cyc;if(p.wt)$('aWt').value=p.wt;if(p.notes&&!$('aNote').value)$('aNote').value=p.notes;updTot()}
 function startVoice(){
   if(!SR)return;heard='';partial='';
   rec=new SR();rec.lang='ko-KR';rec.interimResults=true;rec.continuous=true;
